@@ -13,22 +13,22 @@
 ########### Move DB files ############
 function moveFiles {
 
-   if [ ! -d "$ORACLE_BASE"/oradata/dbconfig/"$ORACLE_SID" ]; then
-      mkdir -p "$ORACLE_BASE"/oradata/dbconfig/"$ORACLE_SID"/
+   if [ ! -d "$ORACLE_BASE"/oradata/dbconfig/"$GDB_NAME" ]; then
+      mkdir -p "$ORACLE_BASE"/oradata/dbconfig/"$GDB_NAME"/
    fi;
 
-   mv "$ORACLE_BASE_CONFIG"/dbs/spfile"$ORACLE_SID".ora "$ORACLE_BASE"/oradata/dbconfig/"$ORACLE_SID"/
-   mv "$ORACLE_BASE_CONFIG"/dbs/orapw"$ORACLE_SID" "$ORACLE_BASE"/oradata/dbconfig/"$ORACLE_SID"/
-   mv "$ORACLE_BASE_HOME"/network/admin/sqlnet.ora "$ORACLE_BASE"/oradata/dbconfig/"$ORACLE_SID"/
-   mv "$ORACLE_BASE_HOME"/network/admin/listener.ora "$ORACLE_BASE"/oradata/dbconfig/"$ORACLE_SID"/
-   mv "$ORACLE_BASE_HOME"/network/admin/tnsnames.ora "$ORACLE_BASE"/oradata/dbconfig/"$ORACLE_SID"/
+   mv "$ORACLE_BASE_CONFIG"/dbs/spfile"$ORACLE_SID".ora "$ORACLE_BASE"/oradata/dbconfig/"$GDB_NAME"/
+   mv "$ORACLE_BASE_CONFIG"/dbs/orapw"$ORACLE_SID" "$ORACLE_BASE"/oradata/dbconfig/"$GDB_NAME"/
+   mv "$ORACLE_BASE_HOME"/network/admin/sqlnet.ora "$ORACLE_BASE"/oradata/dbconfig/"$GDB_NAME"/
+   mv "$ORACLE_BASE_HOME"/network/admin/listener.ora "$ORACLE_BASE"/oradata/dbconfig/"$GDB_NAME"/
+   mv "$ORACLE_BASE_HOME"/network/admin/tnsnames.ora "$ORACLE_BASE"/oradata/dbconfig/"$GDB_NAME"/
    if [ -a "$ORACLE_HOME"/install/.docker_* ]; then
-      mv "$ORACLE_HOME"/install/.docker_* "$ORACLE_BASE"/oradata/dbconfig/"$ORACLE_SID"/
+      mv "$ORACLE_HOME"/install/.docker_* "$ORACLE_BASE"/oradata/dbconfig/"$GDB_NAME"/
    fi;
 
    # oracle user does not have permissions in /etc, hence cp and not mv
-   cp /etc/oratab "$ORACLE_BASE"/oradata/dbconfig/"$ORACLE_SID"/
-   
+   cp /etc/oratab "$ORACLE_BASE"/oradata/dbconfig/"$GDB_NAME"/
+
    symLinkFiles;
 }
 
@@ -36,27 +36,27 @@ function moveFiles {
 function symLinkFiles {
 
    if [ ! -L "$ORACLE_BASE_CONFIG"/dbs/spfile"$ORACLE_SID".ora ]; then
-      ln -s "$ORACLE_BASE"/oradata/dbconfig/"$ORACLE_SID"/spfile"$ORACLE_SID".ora "$ORACLE_BASE_CONFIG"/dbs/spfile"$ORACLE_SID".ora
+      ln -s "$ORACLE_BASE"/oradata/dbconfig/"$GDB_NAME"/spfile"$ORACLE_SID".ora "$ORACLE_BASE_CONFIG"/dbs/spfile"$ORACLE_SID".ora
    fi;
-   
+
    if [ ! -L "$ORACLE_BASE_CONFIG"/dbs/orapw"$ORACLE_SID" ]; then
-      ln -s "$ORACLE_BASE"/oradata/dbconfig/"$ORACLE_SID"/orapw"$ORACLE_SID" "$ORACLE_BASE_CONFIG"/dbs/orapw"$ORACLE_SID"
+      ln -s "$ORACLE_BASE"/oradata/dbconfig/"$GDB_NAME"/orapw"$ORACLE_SID" "$ORACLE_BASE_CONFIG"/dbs/orapw"$ORACLE_SID"
    fi;
-   
+
    if [ ! -L "$ORACLE_BASE_HOME"/network/admin/sqlnet.ora ]; then
-      ln -s "$ORACLE_BASE"/oradata/dbconfig/"$ORACLE_SID"/sqlnet.ora "$ORACLE_BASE_HOME"/network/admin/sqlnet.ora
+      ln -s "$ORACLE_BASE"/oradata/dbconfig/"$GDB_NAME"/sqlnet.ora "$ORACLE_BASE_HOME"/network/admin/sqlnet.ora
    fi;
 
    if [ ! -L "$ORACLE_BASE_HOME"/network/admin/listener.ora ]; then
-      ln -s "$ORACLE_BASE"/oradata/dbconfig/"$ORACLE_SID"/listener.ora "$ORACLE_BASE_HOME"/network/admin/listener.ora
+      ln -s "$ORACLE_BASE"/oradata/dbconfig/"$GDB_NAME"/listener.ora "$ORACLE_BASE_HOME"/network/admin/listener.ora
    fi;
 
    if [ ! -L "$ORACLE_BASE_HOME"/network/admin/tnsnames.ora ]; then
-      ln -s "$ORACLE_BASE"/oradata/dbconfig/"$ORACLE_SID"/tnsnames.ora "$ORACLE_BASE_HOME"/network/admin/tnsnames.ora
+      ln -s "$ORACLE_BASE"/oradata/dbconfig/"$GDB_NAME"/tnsnames.ora "$ORACLE_BASE_HOME"/network/admin/tnsnames.ora
    fi;
 
-   # oracle user does not have permissions in /etc, hence cp and not ln 
-   cp "$ORACLE_BASE"/oradata/dbconfig/"$ORACLE_SID"/oratab /etc/oratab
+   # oracle user does not have permissions in /etc, hence cp and not ln
+   cp "$ORACLE_BASE"/oradata/dbconfig/"$GDB_NAME"/oratab /etc/oratab
 
 }
 
@@ -185,7 +185,7 @@ if [ "${DG_OBSERVER_ONLY}" = "true" ]; then
       # Auto generate the observer name if not given
       DG_OBSERVER_NAME="observer-$(openssl rand -hex 4)"
       export DB_OBSERVER_NAME
-   fi 
+   fi
    export DG_OBSERVER_DIR=${ORACLE_BASE}/oradata/${DG_OBSERVER_NAME}
 
    # Calling the script to create observer
@@ -202,140 +202,141 @@ if [ "${DG_OBSERVER_ONLY}" = "true" ]; then
       exit 1
    else
       # Tail on observer log and wait (otherwise container will exit)
-      echo "The following output is now a tail of the observer.log:"
-      tail -f "$DG_OBSERVER_DIR"/observer.log &
+      echo "Data Guard observer started succesfully."
+      echo "Tailing observer log..."
+      tail -f "$DG_OBSERVER_DIR/observer.log" &
       childPID=$!
       wait $childPID
-
-      # Show nohup output and exit
-      echo "Exiting..."
-      cat "$DG_OBSERVER_DIR"/nohup.out
-      exit 0;
+      exit 0
    fi
 fi
 
-# Read-only Oracle Home Config
-ORACLE_BASE_CONFIG=$("$ORACLE_HOME"/bin/orabaseconfig)
-export ORACLE_BASE_CONFIG
+# Creation of the dataguard standby database
+if [ "${STANDBY_DB}" = "true" ]; then
+   # Unset CLONE_DB variable if set
+   unset CLONE_DB
+   if [ -z "${DG_OBSERVER_NAME}" ]; then
+      DG_OBSERVER_NAME="observer_stby-$(openssl rand -hex 4)"
+      export DG_OBSERVER_NAME
+   fi
+   export DG_OBSERVER_DIR=${ORACLE_BASE}/oradata/${DG_OBSERVER_NAME}
 
-# Default for ORACLE PDB
-export ORACLE_PDB=${ORACLE_PDB:-ORCLPDB1}
+   # Trigger creation of standby database
+   "$ORACLE_BASE"/"$DG_STBY_CREATE_FILE" "$PRIMARY_DB_CONN_STR" "${ORACLE_PWD:?'ORACLE_PWD not set. Exiting...'}"
 
-# Make ORACLE_PDB upper case
-# Github issue # 984
-export ORACLE_PDB=${ORACLE_PDB^^}
+   if [ -f "$DG_OBSERVER_DIR/nohup.out" ]; then
+      cat "$DG_OBSERVER_DIR"/nohup.out
+   fi
 
-# Default for ORACLE CHARACTERSET
-export ORACLE_CHARACTERSET=${ORACLE_CHARACTERSET:-AL32UTF8}
+   # Validate creation
+   "$ORACLE_BASE"/"$DG_PDB_VALIDATE_FILE"
+   STATUS=$?
+   if [ "$STATUS" -ne 0 ]; then
+      echo "Standby creation and startup fail !! Exiting..."
+      exit 1
+   fi
 
-# Call relinkOracleBinary.sh before the database is created or started
-if [ "${ORACLE_SID}" != "XE" ]; then
-   source "$ORACLE_BASE/$RELINK_BINARY_FILE"
-fi;
+   # Starting observer to monitor standby database
+   "$ORACLE_BASE"/"$CREATE_OBSERVER_FILE" "$DG_OBSERVER_NAME" "$PRIMARY_DB_CONN_STR" "${ORACLE_PWD:?'ORACLE_PWD not set. Exiting...'}" "$DG_OBSERVER_DIR"
+
+   if [ ! -f "$DG_OBSERVER_DIR/observer.log" ]; then
+      echo "Observer creation and startup fail !! Exiting..."
+      exit 1
+   fi
+
+   # Wait until the observer logs is created
+   while [ ! -f "$DG_OBSERVER_DIR"/observer.log ]; do
+      sleep 1
+   done
+
+   echo "Data Guard standby created succesfully."
+   echo "Data Guard observer started succesfully."
+   echo "Tailing observer log..."
+   tail -f "$DG_OBSERVER_DIR/observer.log" &
+   childPID=$!
+   wait $childPID
+   exit 0
+fi
+
+# Clone PDB from remote
+if [ "${CLONE_DB}" = "true" ]; then
+   # Creation of the clone database
+   echo "Creating a clone PDB..."
+   "$ORACLE_BASE"/"$CLONE_DB_FILE"
+   STATUS=$?
+   if [ "$STATUS" -ne 0 ]; then
+      echo "Clone PDB creation fail !! Exiting..."
+      exit 1
+   fi
+   echo "Clone PDB created succesfully."
+fi
 
 # Check whether database already exists
-if [ -f "$ORACLE_BASE"/oradata/.${ORACLE_SID}"${CHECKPOINT_FILE_EXTN}" ] && [ -d "$ORACLE_BASE"/oradata/"${ORACLE_SID}" ]; then
+if [ -f "$ORACLE_BASE"/oradata/.${ORACLE_SID}"${CHECKPOINT_FILE_EXTN}" ] && [ -d "$ORACLE_BASE"/oradata/"${GDB_NAME}" ]; then
    symLinkFiles;
-   
-   # Make sure audit file destination exists
-   if [ ! -d "$ORACLE_BASE"/admin/$ORACLE_SID/adump ]; then
-      mkdir -p "$ORACLE_BASE"/admin/$ORACLE_SID/adump
-   fi;
-   
-   # Start database
-   if [ "${ORACLE_SID}" = "XE" ]; then
-      su -c '/etc/init.d/oracle-xe-21c start'
+   echo "#########################"
+   echo "DATABASE IS READY TO USE!"
+   echo "#########################"
+else
+   # Remove potential leftover database config files
+   rm -rf "$ORACLE_BASE"/oradata/$GDB_NAME
+   rm -rf "$ORACLE_BASE"/cfgtoollogs/dbca/$GDB_NAME
+   rm -rf "$ORACLE_BASE"/admin/$GDB_NAME
+
+   # Create database
+   "$ORACLE_BASE"/"$CREATE_DB_FILE" $ORACLE_SID "$ORACLE_PDB" "$ORACLE_PWD" || exit 1;
+
+   # Check whether database is successfully created
+   "$ORACLE_BASE"/"$CHECK_DB_FILE"
+   if [ $? -eq 0 ]; then
+      # Create a checkpoint file if database is successfully created
+      # Populate the checkpoint file with the current date to avoid timing issue when using NFS persistence in multi-replica mode
+      echo "$(date -Iseconds)" > "$ORACLE_BASE"/oradata/.${ORACLE_SID}"${CHECKPOINT_FILE_EXTN}"
+   fi
+
+   # Move database operational files to oradata
+   moveFiles;
+
+   # Execute custom provided setup scripts
+   "$ORACLE_BASE"/"$USER_SCRIPTS_FILE" "$ORACLE_BASE"/scripts/extensions/setup
+   "$ORACLE_BASE"/"$USER_SCRIPTS_FILE" "$ORACLE_BASE"/scripts/setup
+
+   # Execute custom provided TCPS setup script
+   if [ "${ENABLE_TCPS}" = "true" ]; then
+      "${ORACLE_BASE}"/"${CONFIG_TCPS_FILE}"
+   fi
+
+   # Check whether database is up and running
+   "$ORACLE_BASE"/"$CHECK_DB_FILE"
+   status=$?
+   if [ $status -eq 0 ]; then
+      echo "#########################"
+      echo "DATABASE IS READY TO USE!"
+      echo "#########################"
+
+      # Execute startup script for extensions
+      "$ORACLE_BASE"/"$USER_SCRIPTS_FILE" "$ORACLE_BASE"/scripts/extensions/startup
+
+      # Execute custom provided startup scripts
+      "$ORACLE_BASE"/"$USER_SCRIPTS_FILE" "$ORACLE_BASE"/scripts/startup
+
    else
-      "$ORACLE_BASE"/"$START_FILE";
-   fi
+      echo "#####################################"
+      echo "########### E R R O R ###############"
+      echo "DATABASE SETUP WAS NOT SUCCESSFUL!"
+      echo "Please check output for further info!"
+      echo "########### E R R O R ###############"
+      echo "#####################################"
+   fi;
+fi
 
-   # In case of the prebuiltdb extended image container, provision changing password by ORACLE_PWD
-   if [ -n "${ORACLE_PWD}" ] && [ -e "${ORACLE_BASE}/oradata/${ORACLE_SID}/.prebuiltdb" ]; then
-      "${ORACLE_BASE}"/"${PWD_FILE}" "${ORACLE_PWD}"
-   fi
-   
-else
-  undoSymLinkFiles;
-
-  # Remove database config files, if they exist
-  rm -f "$ORACLE_BASE_CONFIG"/dbs/spfile$ORACLE_SID.ora
-  rm -f "$ORACLE_BASE_CONFIG"/dbs/orapw$ORACLE_SID
-  rm -f "$ORACLE_BASE_HOME"/network/admin/sqlnet.ora
-  rm -f "$ORACLE_BASE_HOME"/network/admin/listener.ora
-  rm -f "$ORACLE_BASE_HOME"/network/admin/tnsnames.ora
-
-  # Clean up incomplete database
-  rm -rf "$ORACLE_BASE"/oradata/$ORACLE_SID
-  cp /etc/oratab oratab.bkp
-  sed "/^#/!d" oratab.bkp > /etc/oratab
-  rm -f oratab.bkp
-  rm -rf "$ORACLE_BASE"/cfgtoollogs/dbca/$ORACLE_SID
-  rm -rf "$ORACLE_BASE"/admin/$ORACLE_SID
-
-  # clean up zombie shared memory/semaphores
-  ipcs -m | awk ' /[0-9]/ {print $2}' | xargs -n1 ipcrm -m 2> /dev/null
-  ipcs -s | awk ' /[0-9]/ {print $2}' | xargs -n1 ipcrm -s 2> /dev/null
-
-  # Create database
-  "$ORACLE_BASE"/"$CREATE_DB_FILE" $ORACLE_SID "$ORACLE_PDB" "$ORACLE_PWD" || exit 1;
-
-  # Check whether database is successfully created
-  if "$ORACLE_BASE"/"$CHECK_DB_FILE"; then
-    # Create a checkpoint file if database is successfully created
-    # Populate the checkpoint file with the current date to avoid timing issue when using NFS persistence in multi-replica mode
-    echo "$(date -Iseconds)" > "$ORACLE_BASE"/oradata/.${ORACLE_SID}"${CHECKPOINT_FILE_EXTN}"
-  fi
-
-  # Move database operational files to oradata
-  moveFiles;
-
-  # Execute setup script for extensions
-  "$ORACLE_BASE"/"$USER_SCRIPTS_FILE" "$ORACLE_BASE"/scripts/extensions/setup
-  
-  # Execute custom provided setup scripts
-  "$ORACLE_BASE"/"$USER_SCRIPTS_FILE" "$ORACLE_BASE"/scripts/setup
-
-  # Setup TCPS with the database
-  if [ "${ENABLE_TCPS}" = "true" ]; then
-    "${ORACLE_BASE}"/"${CONFIG_TCPS_FILE}"
-  fi
-
-fi;
-
-# Check whether database is up and running
-"$ORACLE_BASE"/"$CHECK_DB_FILE"
-status=$?
-
-# Check whether database is up and running
-if [ $status -eq 0 ]; then
-  echo "#########################"
-  echo "DATABASE IS READY TO USE!"
-  echo "#########################"
-
-  # Execute startup script for extensions
-  "$ORACLE_BASE"/"$USER_SCRIPTS_FILE" "$ORACLE_BASE"/scripts/extensions/startup
-
-  # Execute custom provided startup scripts
-  "$ORACLE_BASE"/"$USER_SCRIPTS_FILE" "$ORACLE_BASE"/scripts/startup
-  
-else
-  echo "#####################################"
-  echo "########### E R R O R ###############"
-  echo "DATABASE SETUP WAS NOT SUCCESSFUL!"
-  echo "Please check output for further info!"
-  echo "########### E R R O R ###############" 
-  echo "#####################################"
-fi;
-
-# Exiting the script without waiting on the tail logs
+echo "The following output is now a tail of the alert.log:"
 if [ "$1" = "--nowait" ]; then
-   # Creating state-file for identifyig container of the prebuiltdb extended image
+   # Creating state-file for identifying container of the prebuiltdb extended image
    touch "${ORACLE_BASE}/oradata/${ORACLE_SID}/.prebuiltdb"
    exit $status;
 fi
 
-# Tail on alert log and wait (otherwise container will exit)
-echo "The following output is now a tail of the alert.log:"
 tail -f "$ORACLE_BASE"/diag/rdbms/*/*/trace/alert*.log &
 childPID=$!
 wait $childPID
