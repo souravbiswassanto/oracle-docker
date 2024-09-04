@@ -85,6 +85,20 @@ function undoSymLinkFiles {
 
 }
 
+function setupExistingDB {
+  # Remove second control file, fix local_listener, make PDB auto open, enable EM global port
+  # Create externally mapped oracle user for health check
+  echo "Setting up ExistingDB"
+  sqlplus / as sysdba << EOF
+startup nomount;
+ALTER SYSTEM SET control_files='$ORACLE_BASE/oradata/${GDB_NAME:-ORCL}/control01.ctl' scope=spfile;
+shutdown immediate;
+startup;
+exit;
+EOF
+ echo "Done"
+}
+
 ########### SIGINT handler ############
 function _int() {
    echo "Stopping container."
@@ -214,6 +228,9 @@ if [ "${DG_OBSERVER_ONLY}" = "true" ]; then
    fi
 fi
 echo "STANDBY_DB =: ","$STANDBY_DB"
+# Read-only Oracle Home Config
+ORACLE_BASE_CONFIG=$("$ORACLE_HOME"/bin/orabaseconfig)
+export ORACLE_BASE_CONFIG
 # Creation of the dataguard standby database
 if [ "${STANDBY_DB}" = "true" ]; then
    # Unset CLONE_DB variable if set
@@ -277,9 +294,15 @@ fi
 # this ORACLE_SID EXTN might be a problem.
 # Check whether database already exists
 echo "CHecking the problems"
+
 if [ -f "$ORACLE_BASE"/oradata/.${ORACLE_SID}"${CHECKPOINT_FILE_EXTN}" ] && [ -d "$ORACLE_BASE"/oradata/"${GDB_NAME}" ]; then
    symLinkFiles;
    echo "It got here."
+   if [ ! -d $ORACLE_BASE/admin/"$GDB_NAME"/adump ]; then
+      mkdir -p $ORACLE_BASE/admin/$GDB_NAME/adump
+   fi;
+
+   setupExistingDB;
    echo "#########################"
    echo "DATABASE IS READY TO USE!"
    echo "#########################"
@@ -289,7 +312,6 @@ else
    rm -rf "$ORACLE_BASE"/oradata/$GDB_NAME
    rm -rf "$ORACLE_BASE"/cfgtoollogs/dbca/$GDB_NAME
    rm -rf "$ORACLE_BASE"/admin/$GDB_NAME
-
    # Create database
    "$ORACLE_BASE"/"$CREATE_DB_FILE" $ORACLE_SID "$ORACLE_PDB" "$ORACLE_PWD" "$GDB_NAME" || exit 1;
 
@@ -343,6 +365,18 @@ if [ "$1" = "--nowait" ]; then
    touch "${ORACLE_BASE}/oradata/${ORACLE_SID}/.prebuiltdb"
    exit $status;
 fi
+
+#echo $(ls -l "$ORACLE_BASE/diag/rdbms/")
+#echo
+#echo
+#echo
+#echo $(ls -l "$ORACLE_BASE/diag/rdbms/*/")
+#echo
+#echo
+#echo $(ls -l "$ORACLE_BASE/diag/rdbms/*/*")
+#echo
+#echo $(ls -l "$ORACLE_BASE/diag/rdbms/*/*/trace/")
+#sleep 500
 
 tail -f "$ORACLE_BASE"/diag/rdbms/*/*/trace/alert*.log &
 childPID=$!

@@ -183,7 +183,7 @@ export ORACLE_PDB=${2:-ORCLPDB1}
 
 # Setting up file creation mask for newly created files (dbca response templates)
 umask 177
-
+echo $STANDBY_DB
 # Checking if only one of INIT_SGA_SIZE & INIT_PGA_SIZE is provided by the user
 if [[ "${INIT_SGA_SIZE}" != "" && "${INIT_PGA_SIZE}" == "" ]] || [[ "${INIT_SGA_SIZE}" == "" && "${INIT_PGA_SIZE}" != "" ]]; then
    echo "ERROR: Provide both the values, INIT_SGA_SIZE and INIT_PGA_SIZE or neither of them. Exiting.";
