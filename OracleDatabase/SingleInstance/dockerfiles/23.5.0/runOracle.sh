@@ -2,13 +2,13 @@
 # LICENSE UPL 1.0
 #
 # Copyright (c) 1982-2024 Oracle and/or its affiliates. All rights reserved.
-# 
+#
 # Since: November, 2016
 # Author: gerald.venzl@oracle.com
 # Description: Runs the Oracle Database inside the container
-# 
+#
 # DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS HEADER.
-# 
+#
 
 ########### Move DB files ############
 function moveFiles {
@@ -25,7 +25,7 @@ function moveFiles {
 
    # oracle user does not have permissions in /etc, hence cp and not mv
    cp /etc/oratab "$ORACLE_BASE"/oradata/dbconfig/"$ORACLE_SID"/
-   
+
    symLinkFiles;
 }
 
@@ -35,7 +35,7 @@ function symLinkFiles {
    if [ ! -L "$ORACLE_BASE_CONFIG"/dbs ]; then
       rm -rf "$ORACLE_BASE_CONFIG"/dbs && ln -s "$ORACLE_BASE"/oradata/dbconfig/"$ORACLE_SID"/dbs "$ORACLE_BASE_CONFIG"
    fi;
-   
+
    if [ ! -L "$ORACLE_HOME"/network/admin/sqlnet.ora ]; then
       ln -s "$ORACLE_BASE"/oradata/dbconfig/"$ORACLE_SID"/sqlnet.ora "$ORACLE_HOME"/network/admin/sqlnet.ora
    fi;
@@ -48,7 +48,7 @@ function symLinkFiles {
       ln -s "$ORACLE_BASE"/oradata/dbconfig/"$ORACLE_SID"/tnsnames.ora "$ORACLE_HOME"/network/admin/tnsnames.ora
    fi;
 
-   # oracle user does not have permissions in /etc, hence cp and not ln 
+   # oracle user does not have permissions in /etc, hence cp and not ln
    cp "$ORACLE_BASE"/oradata/dbconfig/"$ORACLE_SID"/oratab /etc/oratab
 
 }
@@ -112,7 +112,7 @@ fi
 export ALLOCATED_MEMORY=$((${memory:=2147483648}/1024/1024))
 
 # Github issue #219: Prevent integer overflow,
-# only check if memory digits are less than 11 (single GB range and below) 
+# only check if memory digits are less than 11 (single GB range and below)
 if [[ ${memory} != "max" && ${#memory} -lt 11 && ${memory} -lt 2147483648 ]]; then
     echo "Error: The container doesn't have enough memory allocated."
     echo "A database container needs at least 2 GB of memory."
@@ -177,7 +177,7 @@ if [ "${DG_OBSERVER_ONLY}" = "true" ]; then
       # Auto generate the observer name if not given
       DG_OBSERVER_NAME="observer-$(openssl rand -hex 4)"
       export DB_OBSERVER_NAME
-   fi 
+   fi
    export DG_OBSERVER_DIR=${ORACLE_BASE}/oradata/${DG_OBSERVER_NAME}
 
    # Calling the script to create observer
@@ -229,12 +229,12 @@ fi;
 # Check whether database already exists
 if [ -f "$ORACLE_BASE"/oradata/.${ORACLE_SID}"${CHECKPOINT_FILE_EXTN}" ] && [ -d "$ORACLE_BASE"/oradata/"${ORACLE_SID}" ]; then
    symLinkFiles;
-   
+
    # Make sure audit file destination exists
    if [ ! -d "$ORACLE_BASE"/admin/$ORACLE_SID/adump ]; then
       mkdir -p "$ORACLE_BASE"/admin/$ORACLE_SID/adump
    fi;
-   
+
    # Start database
    if [ "${ORACLE_SID}" = "FREE" ]; then
       su -c '/etc/init.d/oracle-free-23ai start'
@@ -246,7 +246,7 @@ if [ -f "$ORACLE_BASE"/oradata/.${ORACLE_SID}"${CHECKPOINT_FILE_EXTN}" ] && [ -d
    if [ -n "${ORACLE_PWD}" ] && [ -e "${ORACLE_BASE}/oradata/${ORACLE_SID}/.prebuiltdb" ]; then
       "${ORACLE_BASE}"/"${PWD_FILE}" "${ORACLE_PWD}"
    fi
-   
+
 else
   undoSymLinkFiles;
 
@@ -289,13 +289,13 @@ else
          break
       fi
    done
-  
+
   # Move database operational files to oradata
   moveFiles;
 
   # Execute setup script for extensions
   "$ORACLE_BASE"/"$USER_SCRIPTS_FILE" "$ORACLE_BASE"/scripts/extensions/setup
-  
+
   # Execute custom provided setup scripts
   "$ORACLE_BASE"/"$USER_SCRIPTS_FILE" "$ORACLE_BASE"/scripts/setup
 
@@ -330,13 +330,13 @@ if [ $status -eq 0 ]; then
 
   # Execute custom provided startup scripts
   "$ORACLE_BASE"/"$USER_SCRIPTS_FILE" "$ORACLE_BASE"/scripts/startup
-  
+
 else
   echo "#####################################"
   echo "########### E R R O R ###############"
   echo "DATABASE SETUP WAS NOT SUCCESSFUL!"
   echo "Please check output for further info!"
-  echo "########### E R R O R ###############" 
+  echo "########### E R R O R ###############"
   echo "#####################################"
 fi;
 

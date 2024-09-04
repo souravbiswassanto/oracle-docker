@@ -2,16 +2,16 @@
 # LICENSE UPL 1.0
 #
 # Copyright (c) 1982-2022 Oracle and/or its affiliates. All rights reserved.
-# 
+#
 # Since: November, 2016
 # Author: gerald.venzl@oracle.com
 # Description: Creates an Oracle Database based on following parameters:
 #              $ORACLE_SID: The Oracle SID and CDB name
 #              $ORACLE_PDB: The PDB name
 #              $ORACLE_PWD: The Oracle password
-# 
+#
 # DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS HEADER.
-# 
+#
 
 set -e
 
@@ -24,13 +24,13 @@ function setupNetworkConfig {
 DISABLE_OOB=ON" > "$ORACLE_BASE_HOME"/network/admin/sqlnet.ora
 
   # listener.ora
-  echo "LISTENER = 
-(DESCRIPTION_LIST = 
-  (DESCRIPTION = 
-    (ADDRESS = (PROTOCOL = IPC)(KEY = EXTPROC1)) 
-    (ADDRESS = (PROTOCOL = TCP)(HOST = 0.0.0.0)(PORT = 1521)) 
-  ) 
-) 
+  echo "LISTENER =
+(DESCRIPTION_LIST =
+  (DESCRIPTION =
+    (ADDRESS = (PROTOCOL = IPC)(KEY = EXTPROC1))
+    (ADDRESS = (PROTOCOL = TCP)(HOST = 0.0.0.0)(PORT = 1521))
+  )
+)
 
 DEDICATED_THROUGH_BROKER_LISTENER=ON
 DIAG_ADR_ENABLED = off
@@ -43,8 +43,8 @@ function setupTnsnames {
 
   # tnsnames.ora
   echo "$ORACLE_SID=localhost:1521/$ORACLE_SID" > "$ORACLE_BASE_HOME"/network/admin/tnsnames.ora
-  echo "$ORACLE_PDB= 
-(DESCRIPTION = 
+  echo "$ORACLE_PDB=
+(DESCRIPTION =
   (ADDRESS = (PROTOCOL = TCP)(HOST = 0.0.0.0)(PORT = 1521))
   (CONNECT_DATA =
     (SERVER = DEDICATED)
@@ -59,10 +59,10 @@ function setupNetworkConfigXE {
   echo "NAMES.DIRECTORY_PATH= (TNSNAMES, EZCONNECT, HOSTNAME)
 DISABLE_OOB=ON" > "$ORACLE_BASE_HOME"/network/admin/sqlnet.ora
 
-  # listener.ora 
+  # listener.ora
    echo "# listener.ora Network Configuration File:
-         
-SID_LIST_LISTENER = 
+
+SID_LIST_LISTENER =
   (SID_LIST =
     (SID_DESC =
       (SID_NAME = PLSExtProc)
@@ -122,7 +122,7 @@ function dbSetupSQL {
   # Remove second control file, fix local_listener, make PDB auto open, enable EM global port
   # Create externally mapped oracle user for health check
   sqlplus / as sysdba << EOF
-ALTER SYSTEM SET control_files='$ORACLE_BASE/oradata/$ORACLE_SID/control01.ctl' scope=spfile;
+ALTER SYSTEM SET control_files='$ORACLE_BASE/oradata/"${GDB_NAME:-ORCL}"/control01.ctl' scope=spfile;
 ALTER SYSTEM SET local_listener='';
 ALTER PLUGGABLE DATABASE $ORACLE_PDB SAVE STATE;
 EXEC DBMS_XDB_CONFIG.SETGLOBALPORTENABLED (TRUE);
@@ -149,7 +149,7 @@ EOF
 if [ "${ORACLE_SID}" = "XE" ]; then
   # Auto generate ORACLE PWD if not passed on
   export ORACLE_PWD=${ORACLE_PWD:-"$(openssl rand -hex 8)"}
-  
+
   # Set character set
   su -c "sed -i -e \"s|^CHARSET=.*$|CHARSET=$ORACLE_CHARACTERSET|g\" /etc/sysconfig/\"$CONF_FILE\""
 
@@ -173,6 +173,8 @@ EOF
 exit 0
 fi;
 
+# Check whether GDB_NAME is passed on
+export GDB_NAME=${4:-ORCL}
 # Check whether ORACLE_SID is passed on
 export ORACLE_SID=${1:-ORCLCDB}
 
@@ -234,7 +236,8 @@ if [[ "${CLONE_DB}" == "true" ]] || [[ "${STANDBY_DB}" == "true" ]]; then
     # Creating standby database
     # Ignoring shell check so as to treat DBCA_CRED_OPTIONS as separate args to dbca
     # shellcheck disable=SC2086
-    dbca -silent -createDuplicateDB -gdbName "$PRIMARY_DB_NAME" -primaryDBConnectionString "$PRIMARY_DB_CONN_STR" ${DBCA_CRED_OPTIONS} -sid "$ORACLE_SID" -createAsStandby -dbUniquename "$ORACLE_SID" ORACLE_HOSTNAME="$ORACLE_HOSTNAME" ||
+    # removed dbuniquename and changed datafiledestination
+    dbca -silent -createDuplicateDB -gdbName "$PRIMARY_DB_NAME" -primaryDBConnectionString "$PRIMARY_DB_CONN_STR" ${DBCA_CRED_OPTIONS} -sid "$ORACLE_SID" -createAsStandby -datafileDestination /opt/oracle/oradata/"$GDB_NAME" ORACLE_HOSTNAME="$ORACLE_HOSTNAME" ||
       cat /opt/oracle/cfgtoollogs/dbca/"$ORACLE_SID"/"$ORACLE_SID".log ||
       cat /opt/oracle/cfgtoollogs/dbca/"$ORACLE_SID".log
   else
@@ -248,13 +251,13 @@ if [[ "${CLONE_DB}" == "true" ]] || [[ "${STANDBY_DB}" == "true" ]]; then
 
   # Setup tnsnames.ora after execution of DBCA command to prevent getting overwritten
   setupTnsnames;
-  
+
   # Stopping the Listener
   lsnrctl stop;
 
   # Setup network related configuration
   setupNetworkConfig;
-  
+
   # Starting Listener
   lsnrctl start;
 
@@ -270,6 +273,7 @@ fi
 cp "$ORACLE_BASE"/"$CONFIG_RSP" "$ORACLE_BASE"/dbca.rsp
 # Reverting umask to original value
 umask 022
+sed -i -e "s|###GDB_NAME###|$GDB_NAME|g" "$ORACLE_BASE"/dbca.rsp
 sed -i -e "s|###ORACLE_SID###|$ORACLE_SID|g" "$ORACLE_BASE"/dbca.rsp
 sed -i -e "s|###ORACLE_PDB###|$ORACLE_PDB|g" "$ORACLE_BASE"/dbca.rsp
 sed -i -e "s|###ORACLE_CHARACTERSET###|$ORACLE_CHARACTERSET|g" "$ORACLE_BASE"/dbca.rsp
@@ -307,15 +311,15 @@ fi
 setupNetworkConfig;
 
 # Directory for storing archive logs
-export ARCHIVELOG_DIR=$ORACLE_BASE/oradata/$ORACLE_SID/$ARCHIVELOG_DIR_NAME
-
+export ARCHIVELOG_DIR=$ORACLE_BASE/oradata/$GDB_NAME/$ARCHIVELOG_DIR_NAME
 # Start LISTENER and run DBCA
 # Ignoring shell check so as to treat DBCA_CRED_OPTIONS as separate args to dbca
 # shellcheck disable=SC2086
 lsnrctl start &&
-dbca -silent -createDatabase -enableArchive "$ENABLE_ARCHIVELOG" -archiveLogDest "$ARCHIVELOG_DIR" ${DBCA_CRED_OPTIONS} -responseFile "$ORACLE_BASE"/dbca.rsp ||
- cat /opt/oracle/cfgtoollogs/dbca/"$ORACLE_SID"/"$ORACLE_SID".log ||
- cat /opt/oracle/cfgtoollogs/dbca/"$ORACLE_SID".log
+# dbca -silent -createDatabase -gdbname "${GDB_NAME:-ORCL}" -sid "$ORACLE_SID" -dbUniquename "${DB_UNIQUE_NAME:-ORCL1}" -datafileDestination /opt/oracle/oradata/"$ORACLE_SID" -enableArchive "$ENABLE_ARCHIVELOG" -archiveLogDest "$ARCHIVELOG_DIR" ${DBCA_CRED_OPTIONS} -responseFile "$ORACLE_BASE"/dbca.rsp ||
+dbca -silent -createDatabase -gdbname "${GDB_NAME:-ORCL}" -sid "$ORACLE_SID" -datafileDestination /opt/oracle/oradata/"${GDB_NAME:-ORCL}" -enableArchive "$ENABLE_ARCHIVELOG" -archiveLogDest "$ARCHIVELOG_DIR" ${DBCA_CRED_OPTIONS} -responseFile "$ORACLE_BASE"/dbca.rsp ||
+cat /opt/oracle/cfgtoollogs/dbca/"$ORACLE_SID"/"$ORACLE_SID".log ||
+cat /opt/oracle/cfgtoollogs/dbca/"$ORACLE_SID".log
 
 # Setup tnsnames.ora after execution of DBCA command to prevent getting overwritten
 setupTnsnames;
