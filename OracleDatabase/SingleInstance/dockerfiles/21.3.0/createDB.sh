@@ -173,6 +173,8 @@ EOF
 exit 0
 fi;
 
+# Check whether GDB_NAME is passed on
+export GDB_NAME=${4:-ORCL}
 # Check whether ORACLE_SID is passed on
 export ORACLE_SID=${1:-ORCLCDB}
 
@@ -270,6 +272,7 @@ fi
 cp "$ORACLE_BASE"/"$CONFIG_RSP" "$ORACLE_BASE"/dbca.rsp
 # Reverting umask to original value
 umask 022
+sed -i -e "s|###GDB_NAME###|$GDB_NAME|g" "$ORACLE_BASE"/dbca.rsp
 sed -i -e "s|###ORACLE_SID###|$ORACLE_SID|g" "$ORACLE_BASE"/dbca.rsp
 sed -i -e "s|###ORACLE_PDB###|$ORACLE_PDB|g" "$ORACLE_BASE"/dbca.rsp
 sed -i -e "s|###ORACLE_CHARACTERSET###|$ORACLE_CHARACTERSET|g" "$ORACLE_BASE"/dbca.rsp
@@ -307,7 +310,7 @@ fi
 setupNetworkConfig;
 
 # Directory for storing archive logs
-export ARCHIVELOG_DIR=$ORACLE_BASE/oradata/$ORACLE_SID/$ARCHIVELOG_DIR_NAME
+export ARCHIVELOG_DIR=$ORACLE_BASE/oradata/$GDB_NAME/$ARCHIVELOG_DIR_NAME
 # Start LISTENER and run DBCA
 # Ignoring shell check so as to treat DBCA_CRED_OPTIONS as separate args to dbca
 # shellcheck disable=SC2086

@@ -271,6 +271,7 @@ if [ "${CLONE_DB}" = "true" ]; then
    echo "Clone PDB created succesfully."
 fi
 
+# this ORACLE_SID EXTN might be a problem.
 # Check whether database already exists
 if [ -f "$ORACLE_BASE"/oradata/.${ORACLE_SID}"${CHECKPOINT_FILE_EXTN}" ] && [ -d "$ORACLE_BASE"/oradata/"${GDB_NAME}" ]; then
    symLinkFiles;
@@ -284,7 +285,7 @@ else
    rm -rf "$ORACLE_BASE"/admin/$GDB_NAME
 
    # Create database
-   "$ORACLE_BASE"/"$CREATE_DB_FILE" $ORACLE_SID "$ORACLE_PDB" "$ORACLE_PWD" || exit 1;
+   "$ORACLE_BASE"/"$CREATE_DB_FILE" $ORACLE_SID "$ORACLE_PDB" "$ORACLE_PWD" "$GDB_NAME" || exit 1;
 
    # Check whether database is successfully created
    "$ORACLE_BASE"/"$CHECK_DB_FILE"
