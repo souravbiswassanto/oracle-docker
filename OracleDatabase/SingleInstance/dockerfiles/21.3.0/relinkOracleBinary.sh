@@ -30,7 +30,7 @@ fi
 
 # If datafiles already exists
 if [ -f "$ORACLE_BASE"/oradata/."${ORACLE_SID}""${CHECKPOINT_FILE_EXTN}" ]; then
-    datafiles_edition=$(find "$ORACLE_BASE"/oradata/dbconfig/"$ORACLE_SID"/ -maxdepth 1 -name '.docker_*' | rev | cut -d_ -f1 | rev)
+    datafiles_edition=$(find "$ORACLE_BASE"/oradata/dbconfig/"$GDB_NAME"/ -maxdepth 1 -name '.docker_*' | rev | cut -d_ -f1 | rev)
     if [ -n "${ORACLE_EDITION}" ] && [ "${ORACLE_EDITION,,}" != "$datafiles_edition" ]; then
         echo "The datafiles being used were created with $datafiles_edition edition software home. Please pass -e ORACLE_EDITION=$datafiles_edition to the docker run cmd.";
         exit 1;
