@@ -219,165 +219,140 @@ if [ "${DG_OBSERVER_ONLY}" = "true" ]; then
       exit 1
    else
       # Tail on observer log and wait (otherwise container will exit)
-      echo "Data Guard observer started succesfully."
-      echo "Tailing observer log..."
-      tail -f "$DG_OBSERVER_DIR/observer.log" &
+      echo "The following output is now a tail of the observer.log:"
+      tail -f "$DG_OBSERVER_DIR"/observer.log &
       childPID=$!
       wait $childPID
-      exit 0
+
+      # Show nohup output and exit
+      echo "Exiting..."
+      cat "$DG_OBSERVER_DIR"/nohup.out
+      exit 0;
    fi
 fi
 echo "STANDBY_DB =: ","$STANDBY_DB"
 # Read-only Oracle Home Config
 ORACLE_BASE_CONFIG=$("$ORACLE_HOME"/bin/orabaseconfig)
 export ORACLE_BASE_CONFIG
-# Creation of the dataguard standby database
-if [ "${STANDBY_DB}" = "true" ]; then
-   # Unset CLONE_DB variable if set
-   unset CLONE_DB
-   if [ -z "${DG_OBSERVER_NAME}" ]; then
-      DG_OBSERVER_NAME="observer_stby-$(openssl rand -hex 4)"
-      export DG_OBSERVER_NAME
-   fi
-   export DG_OBSERVER_DIR=${ORACLE_BASE}/oradata/${DG_OBSERVER_NAME}
 
-   # Trigger creation of standby database
-   "$ORACLE_BASE"/"$DG_STBY_CREATE_FILE" "$PRIMARY_DB_CONN_STR" "${ORACLE_PWD:?'ORACLE_PWD not set. Exiting...'}"
+# Default for ORACLE PDB
+export ORACLE_PDB=${ORACLE_PDB:-ORCLPDB1}
 
-   if [ -f "$DG_OBSERVER_DIR/nohup.out" ]; then
-      cat "$DG_OBSERVER_DIR"/nohup.out
-   fi
+# Make ORACLE_PDB upper case
+# Github issue # 984
+export ORACLE_PDB=${ORACLE_PDB^^}
 
-   # Validate creation
-   "$ORACLE_BASE"/"$DG_PDB_VALIDATE_FILE"
-   STATUS=$?
-   if [ "$STATUS" -ne 0 ]; then
-      echo "Standby creation and startup fail !! Exiting..."
-      exit 1
-   fi
+# Default for ORACLE CHARACTERSET
+export ORACLE_CHARACTERSET=${ORACLE_CHARACTERSET:-AL32UTF8}
 
-   # Starting observer to monitor standby database
-   "$ORACLE_BASE"/"$CREATE_OBSERVER_FILE" "$DG_OBSERVER_NAME" "$PRIMARY_DB_CONN_STR" "${ORACLE_PWD:?'ORACLE_PWD not set. Exiting...'}" "$DG_OBSERVER_DIR"
+# Call relinkOracleBinary.sh before the database is created or started
+if [ "${ORACLE_SID}" != "XE" ]; then
+   source "$ORACLE_BASE/$RELINK_BINARY_FILE"
+fi;
 
-   if [ ! -f "$DG_OBSERVER_DIR/observer.log" ]; then
-      echo "Observer creation and startup fail !! Exiting..."
-      exit 1
-   fi
-
-   # Wait until the observer logs is created
-   while [ ! -f "$DG_OBSERVER_DIR"/observer.log ]; do
-      sleep 1
-   done
-
-   echo "Data Guard standby created succesfully."
-   echo "Data Guard observer started succesfully."
-   echo "Tailing observer log..."
-   tail -f "$DG_OBSERVER_DIR/observer.log" &
-   childPID=$!
-   wait $childPID
-   exit 0
-fi
-
-# Clone PDB from remote
-if [ "${CLONE_DB}" = "true" ]; then
-   # Creation of the clone database
-   echo "Creating a clone PDB..."
-   "$ORACLE_BASE"/"$CLONE_DB_FILE"
-   STATUS=$?
-   if [ "$STATUS" -ne 0 ]; then
-      echo "Clone PDB creation fail !! Exiting..."
-      exit 1
-   fi
-   echo "Clone PDB created succesfully."
-fi
-
-# this ORACLE_SID EXTN might be a problem.
 # Check whether database already exists
-echo "CHecking the problems"
-
 if [ -f "$ORACLE_BASE"/oradata/.${ORACLE_SID}"${CHECKPOINT_FILE_EXTN}" ] && [ -d "$ORACLE_BASE"/oradata/"${GDB_NAME}" ]; then
    symLinkFiles;
    echo "It got here."
-   if [ ! -d $ORACLE_BASE/admin/"$GDB_NAME"/adump ]; then
-      mkdir -p $ORACLE_BASE/admin/$GDB_NAME/adump
+   # Make sure audit file destination exists
+   if [ ! -d "$ORACLE_BASE"/admin/$GDB_NAME/adump ]; then
+      mkdir -p "$ORACLE_BASE"/admin/$GDB_NAME/adump
    fi;
 
-   setupExistingDB;
-   echo "#########################"
-   echo "DATABASE IS READY TO USE!"
-   echo "#########################"
-else
-  echo "Oracle db creating"
-   # Remove potential leftover database config files
-   rm -rf "$ORACLE_BASE"/oradata/$GDB_NAME
-   rm -rf "$ORACLE_BASE"/cfgtoollogs/dbca/$GDB_NAME
-   rm -rf "$ORACLE_BASE"/admin/$GDB_NAME
-   # Create database
-   "$ORACLE_BASE"/"$CREATE_DB_FILE" $ORACLE_SID "$ORACLE_PDB" "$ORACLE_PWD" "$GDB_NAME" || exit 1;
-
-   # Check whether database is successfully created
-   "$ORACLE_BASE"/"$CHECK_DB_FILE"
-   if [ $? -eq 0 ]; then
-      # Create a checkpoint file if database is successfully created
-      # Populate the checkpoint file with the current date to avoid timing issue when using NFS persistence in multi-replica mode
-      echo "$(date -Iseconds)" > "$ORACLE_BASE"/oradata/.${ORACLE_SID}"${CHECKPOINT_FILE_EXTN}"
-   fi
-
-   # Move database operational files to oradata
-   moveFiles;
-
-   # Execute custom provided setup scripts
-   "$ORACLE_BASE"/"$USER_SCRIPTS_FILE" "$ORACLE_BASE"/scripts/extensions/setup
-   "$ORACLE_BASE"/"$USER_SCRIPTS_FILE" "$ORACLE_BASE"/scripts/setup
-
-   # Execute custom provided TCPS setup script
-   if [ "${ENABLE_TCPS}" = "true" ]; then
-      "${ORACLE_BASE}"/"${CONFIG_TCPS_FILE}"
-   fi
-
-   # Check whether database is up and running
-   "$ORACLE_BASE"/"$CHECK_DB_FILE"
-   status=$?
-   if [ $status -eq 0 ]; then
-      echo "#########################"
-      echo "DATABASE IS READY TO USE!"
-      echo "#########################"
-
-      # Execute startup script for extensions
-      "$ORACLE_BASE"/"$USER_SCRIPTS_FILE" "$ORACLE_BASE"/scripts/extensions/startup
-
-      # Execute custom provided startup scripts
-      "$ORACLE_BASE"/"$USER_SCRIPTS_FILE" "$ORACLE_BASE"/scripts/startup
-
+   # Start database
+   if [ "${ORACLE_SID}" = "XE" ]; then
+      su -c '/etc/init.d/oracle-xe-21c start'
    else
-      echo "#####################################"
-      echo "########### E R R O R ###############"
-      echo "DATABASE SETUP WAS NOT SUCCESSFUL!"
-      echo "Please check output for further info!"
-      echo "########### E R R O R ###############"
-      echo "#####################################"
-   fi;
-fi
+      "$ORACLE_BASE"/"$START_FILE";
+   fi
 
-echo "The following output is now a tail of the alert.log:"
+   # In case of the prebuiltdb extended image container, provision changing password by ORACLE_PWD
+   if [ -n "${ORACLE_PWD}" ] && [ -e "${ORACLE_BASE}/oradata/${ORACLE_SID}/.prebuiltdb" ]; then
+      "${ORACLE_BASE}"/"${PWD_FILE}" "${ORACLE_PWD}"
+   fi
+
+else
+  undoSymLinkFiles;
+
+  # Remove database config files, if they exist
+  rm -f "$ORACLE_BASE_CONFIG"/dbs/spfile$ORACLE_SID.ora
+  rm -f "$ORACLE_BASE_CONFIG"/dbs/orapw$ORACLE_SID
+  rm -f "$ORACLE_BASE_HOME"/network/admin/sqlnet.ora
+  rm -f "$ORACLE_BASE_HOME"/network/admin/listener.ora
+  rm -f "$ORACLE_BASE_HOME"/network/admin/tnsnames.ora
+
+  # Clean up incomplete database
+  rm -rf "$ORACLE_BASE"/oradata/$GDB_NAME
+  cp /etc/oratab oratab.bkp
+  sed "/^#/!d" oratab.bkp > /etc/oratab
+  rm -f oratab.bkp
+  rm -rf "$ORACLE_BASE"/cfgtoollogs/dbca/$GDB_NAME
+  rm -rf "$ORACLE_BASE"/admin/$GDB_NAME
+
+  # clean up zombie shared memory/semaphores
+  ipcs -m | awk ' /[0-9]/ {print $2}' | xargs -n1 ipcrm -m 2> /dev/null
+  ipcs -s | awk ' /[0-9]/ {print $2}' | xargs -n1 ipcrm -s 2> /dev/null
+
+  # Create database
+  "$ORACLE_BASE"/"$CREATE_DB_FILE" $ORACLE_SID "$ORACLE_PDB" "$ORACLE_PWD" "$GDB_NAME" || exit 1;
+
+  # Check whether database is successfully created
+  if "$ORACLE_BASE"/"$CHECK_DB_FILE"; then
+    # Create a checkpoint file if database is successfully created
+    # Populate the checkpoint file with the current date to avoid timing issue when using NFS persistence in multi-replica mode
+    echo "$(date -Iseconds)" > "$ORACLE_BASE"/oradata/.${ORACLE_SID}"${CHECKPOINT_FILE_EXTN}"
+  fi
+
+  # Move database operational files to oradata
+  moveFiles;
+
+  # Execute setup script for extensions
+  "$ORACLE_BASE"/"$USER_SCRIPTS_FILE" "$ORACLE_BASE"/scripts/extensions/setup
+
+  # Execute custom provided setup scripts
+  "$ORACLE_BASE"/"$USER_SCRIPTS_FILE" "$ORACLE_BASE"/scripts/setup
+
+  # Setup TCPS with the database
+  if [ "${ENABLE_TCPS}" = "true" ]; then
+    "${ORACLE_BASE}"/"${CONFIG_TCPS_FILE}"
+  fi
+
+fi;
+
+# Check whether database is up and running
+"$ORACLE_BASE"/"$CHECK_DB_FILE"
+status=$?
+
+# Check whether database is up and running
+if [ $status -eq 0 ]; then
+  echo "#########################"
+  echo "DATABASE IS READY TO USE!"
+  echo "#########################"
+
+  # Execute startup script for extensions
+  "$ORACLE_BASE"/"$USER_SCRIPTS_FILE" "$ORACLE_BASE"/scripts/extensions/startup
+
+  # Execute custom provided startup scripts
+  "$ORACLE_BASE"/"$USER_SCRIPTS_FILE" "$ORACLE_BASE"/scripts/startup
+
+else
+  echo "#####################################"
+  echo "########### E R R O R ###############"
+  echo "DATABASE SETUP WAS NOT SUCCESSFUL!"
+  echo "Please check output for further info!"
+  echo "########### E R R O R ###############"
+  echo "#####################################"
+fi;
+
+# Exiting the script without waiting on the tail logs
 if [ "$1" = "--nowait" ]; then
-   # Creating state-file for identifying container of the prebuiltdb extended image
+   # Creating state-file for identifyig container of the prebuiltdb extended image
    touch "${ORACLE_BASE}/oradata/${ORACLE_SID}/.prebuiltdb"
    exit $status;
 fi
 
-#echo $(ls -l "$ORACLE_BASE/diag/rdbms/")
-#echo
-#echo
-#echo
-#echo $(ls -l "$ORACLE_BASE/diag/rdbms/*/")
-#echo
-#echo
-#echo $(ls -l "$ORACLE_BASE/diag/rdbms/*/*")
-#echo
-#echo $(ls -l "$ORACLE_BASE/diag/rdbms/*/*/trace/")
-#sleep 500
-
+# Tail on alert log and wait (otherwise container will exit)
+echo "The following output is now a tail of the alert.log:"
 tail -f "$ORACLE_BASE"/diag/rdbms/*/*/trace/alert*.log &
 childPID=$!
 wait $childPID
